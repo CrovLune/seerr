@@ -13,6 +13,7 @@ import cacheManager from '@server/lib/cache';
 import { Permission } from '@server/lib/permissions';
 import { getSettings } from '@server/lib/settings';
 import { traktTokenRefreshService } from '@server/lib/trakt/tokenRefreshService';
+import { traktWatchedSyncService } from '@server/lib/trakt/watchedSyncService';
 import logger from '@server/logger';
 import { setupTestDb } from '@server/test/db';
 import axios from 'axios';
@@ -116,6 +117,8 @@ const mockSuccessfulTrakt = (
 };
 
 beforeEach(() => {
+  // Do not let a link-triggered network sync outlive this test's database.
+  mock.method(traktWatchedSyncService, 'syncConnection', async () => undefined);
   getSettings().main.applicationUrl = allowedOrigin;
   getSettings().trakt = {
     clientId: 'client-id',

@@ -18,6 +18,7 @@ import { getSettings } from '@server/lib/settings';
 import { traktCardWatchStatusService } from '@server/lib/trakt/cardWatchStatusService';
 import { TraktConnectionService } from '@server/lib/trakt/connectionService';
 import { TraktWatchStatusService } from '@server/lib/trakt/watchStatusService';
+import { traktWatchedSyncService } from '@server/lib/trakt/watchedSyncService';
 import logger from '@server/logger';
 import { setupTestDb } from '@server/test/db';
 import type { Express } from 'express';
@@ -100,6 +101,8 @@ before(() => {
 });
 
 beforeEach(() => {
+  // Do not let a link-triggered network sync outlive this test's database.
+  mock.method(traktWatchedSyncService, 'syncConnection', async () => undefined);
   getSettings().main.localLogin = true;
   getSettings().main.applicationUrl = allowedOrigin;
   getSettings().trakt = {
