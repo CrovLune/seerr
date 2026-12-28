@@ -13,6 +13,7 @@ import { radarrScanner } from '@server/lib/scanners/radarr';
 import { sonarrScanner } from '@server/lib/scanners/sonarr';
 import type { JobId } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
+import { traktTokenRefreshService } from '@server/lib/trakt/tokenRefreshService';
 import { traktWatchedSyncService } from '@server/lib/trakt/watchedSyncService';
 import watchlistSync from '@server/lib/watchlistsync';
 import logger from '@server/logger';
@@ -273,6 +274,12 @@ export const startJobs = (): void => {
       traktWatchedSyncService.syncAll();
     }),
   });
+
+  // Stagger token maintenance away from top-of-hour library scans.
+  schedule.scheduleJob('trakt-token-maintenance', '7,37 * * * *', () =>
+    traktTokenRefreshService.maintain()
+  );
+  void traktTokenRefreshService.maintain();
 
   logger.info('Scheduled jobs loaded', { label: 'Jobs' });
 };

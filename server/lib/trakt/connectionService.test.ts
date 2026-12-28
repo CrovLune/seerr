@@ -12,6 +12,7 @@ import { User } from '@server/entity/User';
 import cacheManager from '@server/lib/cache';
 import { Permission } from '@server/lib/permissions';
 import { getSettings } from '@server/lib/settings';
+import { traktTokenRefreshService } from '@server/lib/trakt/tokenRefreshService';
 import logger from '@server/logger';
 import { setupTestDb } from '@server/test/db';
 import axios from 'axios';
@@ -1261,7 +1262,13 @@ describe('TraktConnectionService', () => {
     const refreshResult = new Promise<never>((_resolve, reject) => {
       rejectRefresh = () =>
         reject(
-          new TraktApiError('Trakt authentication failed', 401, 'UNAUTHORIZED')
+          new TraktApiError(
+            'Trakt authentication failed',
+            401,
+            'UNAUTHORIZED',
+            undefined,
+            'invalid_grant'
+          )
         );
     });
     mock.method(TraktAPI.prototype, 'refresh', async () => {
@@ -1432,6 +1439,36 @@ describe('TraktConnectionService', () => {
     assert.equal(refreshCalls, 1);
   });
 
+  it('renews only due active grants and leaves a bare 401 retryable', async () => {
+    const due = await connectionWithTokens((await admin()).id, {
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+    await connectionWithTokens((await friend()).id);
+    let attempts = 0;
+    mock.method(TraktAPI.prototype, 'refresh', async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new TraktApiError('No grant error', 401, 'UNAUTHORIZED');
+      }
+      return {
+        accessToken: 'replacement-access',
+        refreshToken: 'replacement-refresh',
+        expiresAt: new Date(Date.now() + 86400000),
+      };
+    });
+    await traktTokenRefreshService.maintain();
+    const retained = await connectionWithHiddenTokens(due.id);
+    assert.equal(retained.status, TraktConnectionStatus.ACTIVE);
+    assert.equal(retained.refreshToken, 'old-refresh-token');
+    assert.equal(attempts, 1);
+    await traktTokenRefreshService.maintain();
+    await traktTokenRefreshService.maintain();
+    assert.equal(attempts, 2);
+    const saved = await connectionWithHiddenTokens(due.id);
+    assert.equal(saved.refreshToken, 'replacement-refresh');
+    assert.equal(saved.tokenVersion, 4);
+  });
+
   it('clears tokens only for a current invalid refresh and invalidates its cache entries', async () => {
     const actor = await admin();
     const friendUser = await friend();
@@ -1450,7 +1487,9 @@ describe('TraktConnectionService', () => {
       throw new TraktApiError(
         'Trakt authentication failed',
         401,
-        'UNAUTHORIZED'
+        'UNAUTHORIZED',
+        undefined,
+        'invalid_grant'
       );
     });
     let operationCalls = 0;
@@ -1758,7 +1797,9 @@ describe('TraktConnectionService', () => {
         throw new TraktApiError(
           'Trakt authentication failed',
           401,
-          'UNAUTHORIZED'
+          'UNAUTHORIZED',
+          undefined,
+          'invalid_grant'
         );
       });
       await assert.rejects(

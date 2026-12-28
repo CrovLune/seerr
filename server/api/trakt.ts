@@ -393,7 +393,23 @@ export default class TraktAPI {
     token: TraktTokenResponse,
     receiptTime: number
   ): TraktTokenSet {
-    const createdAt = token.created_at ?? receiptTime / 1000;
+    const createdAt = token?.created_at ?? receiptTime / 1000;
+    if (
+      !token?.access_token?.trim() ||
+      !token.refresh_token?.trim() ||
+      !Number.isFinite(createdAt) ||
+      !Number.isFinite(token.expires_in) ||
+      token.expires_in <= 0 ||
+      !Number.isFinite(
+        new Date((createdAt + token.expires_in) * 1000).getTime()
+      )
+    ) {
+      throw new TraktApiError(
+        'Invalid token response',
+        502,
+        'INVALID_RESPONSE'
+      );
+    }
 
     return {
       accessToken: token.access_token,

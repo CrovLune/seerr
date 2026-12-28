@@ -14,6 +14,33 @@ import logger from '@server/logger';
 const refreshCoordinator = new TraktRefreshCoordinator();
 
 class TraktTokenRefreshService {
+  /** Separate from library scans so idle accounts renew before expiry. */
+  public async maintain(): Promise<void> {
+    try {
+      const connections = await traktConnectionRepository.findActive();
+      const deadline = Date.now() + 2 * 60 * 60 * 1000;
+      for (const connection of connections) {
+        if (connection.expiresAt && connection.expiresAt.getTime() > deadline) {
+          continue;
+        }
+        try {
+          traktRateLimitRegistry.throwIfCoolingDown(connection.id);
+          await this.refreshAccess(connection.id, connection.tokenVersion);
+        } catch (error) {
+          logger.warn('Trakt scheduled token refresh did not complete', {
+            label: 'Trakt',
+            connectionId: connection.id,
+            status: error instanceof TraktApiError ? error.status : undefined,
+          });
+        }
+      }
+    } catch {
+      logger.warn('Could not load active Trakt connections for refresh', {
+        label: 'Trakt',
+      });
+    }
+  }
+
   public refreshAccess(
     connectionId: number,
     expectedTokenVersion: number
@@ -119,13 +146,10 @@ class TraktTokenRefreshService {
       return false;
     }
 
-    if (error.status === 401) {
-      return (
-        error.oauthError === undefined || error.oauthError === 'invalid_grant'
-      );
-    }
-
-    return error.status === 400 && error.oauthError === 'invalid_grant';
+    return (
+      (error.status === 400 || error.status === 401) &&
+      error.oauthError === 'invalid_grant'
+    );
   }
 }
 
